@@ -31,7 +31,7 @@ ClawTank needs Screen Recording (for screenshots) and Accessibility (for input).
 - The menu-bar icon changes, and the menu shows the agent's last action.
 - **Stop** (in the badge or the menu) turns the Agent API off. That also removes any virtual displays agents created.
 - Every agent request is written to **Connection Log** as "Agent action" or "Agent refused": screenshots, clicks, keys, apps opened, failed tokens. Typed text is recorded as a character count, never the text itself.
-- **A person always wins.** For 3 seconds after any keyboard or mouse input from an RDP client, agent input and app launches are refused with HTTP 409 (the MCP tools say "a person is controlling the Mac; wait and try again"). Screenshots and state reads still work.
+- **A person always wins.** For 3 seconds after any keyboard or mouse input from an RDP client, agent input, app launches and virtual display changes are refused with HTTP 409 (the MCP tools say "a person is controlling the Mac; wait and try again"). Screenshots and state reads still work.
 
 ## MCP tools
 

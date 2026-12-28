@@ -153,6 +153,7 @@ final class FileReceiver {
     private var handle: FileHandle?
     private var stream: UInt32 = 0
     private var done: UInt64 = 0
+    private var failed = 0
     private let total: UInt64
     private let log = Logger(subsystem: "dev.clawtank.ClawTank", category: "files")
 
@@ -182,18 +183,28 @@ final class FileReceiver {
 
     /// Contents arrived for some stream; continue if it's ours.
     func contentsArrived(stream arrived: UInt32) {
-        guard arrived == stream, let result = server.clipboardTakeFile(stream: stream) else { return }
+        guard arrived == stream, index < files.count,
+              let result = server.clipboardTakeFile(stream: stream) else { return }
         guard let data = result else {
             log.error("Client failed to send \(self.files[self.index].path, privacy: .public)")
-            nextFile()
+            failFile()
             return
         }
-        try? handle?.write(contentsOf: data)
+        do {
+            guard let handle else { throw CocoaError(.fileWriteUnknown) }
+            try handle.write(contentsOf: data)
+        } catch {
+            log.error("Couldn't write \(self.files[self.index].path, privacy: .public): \(error, privacy: .public)")
+            failFile()
+            return
+        }
         position += UInt64(data.count)
         done += UInt64(data.count)
         onStatus("Receiving files: \(Int(Double(done) / Double(max(total, 1)) * 100))% of \(Self.format(total))")
-        if data.isEmpty || position >= files[index].size {
+        if position >= files[index].size {
             nextFile()
+        } else if data.isEmpty {
+            failFile()  // ended early
         } else {
             requestChunk()
         }
@@ -218,7 +229,9 @@ final class FileReceiver {
             FileManager.default.createFile(atPath: target.path, contents: nil)
             handle = try? FileHandle(forWritingTo: target)
             position = 0
-            if file.size == 0 {
+            if handle == nil {
+                failFile()
+            } else if file.size == 0 {
                 nextFile()
             } else {
                 requestChunk()
@@ -232,7 +245,30 @@ final class FileReceiver {
         let remaining = files[index].size - position
         let length = Int(min(remaining, UInt64(Self.chunk)))
         stream = server.clipboardRequestFile(index: index, position: position, length: length)
-        if stream == 0 { nextFile() }
+        if stream == 0 { failFile() }
+    }
+
+    /// Gives up on the current file and removes what was written of it.
+    private func failFile() {
+        failed += 1
+        removePartialFile()
+        nextFile()
+    }
+
+    /// The session ended mid-copy.
+    func cancel() {
+        removePartialFile()
+        index = files.count
+    }
+
+    /// Only a file we have open: a failed open may name a folder that already holds received files.
+    private func removePartialFile() {
+        guard let open = handle else { return }
+        try? open.close()
+        handle = nil
+        if let relative = TransferPaths.sanitize(files[index].path) {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(relative))
+        }
     }
 
     private func nextFile() {
@@ -248,7 +284,8 @@ final class FileReceiver {
         })
         let urls = tops.sorted().map { folder.appendingPathComponent($0) }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
-        onStatus("Received \(files.count) item(s) into Downloads/ClawTank")
+        onStatus(failed == 0 ? "Received \(files.count) item(s) into Downloads/ClawTank"
+                 : "\(failed) of \(files.count) item(s) failed; the rest are in Downloads/ClawTank")
         onFinished(urls)
     }
 

@@ -42,7 +42,15 @@ final class FakeProvider: VirtualDisplayProvider {
 final class DisplayServiceTests: XCTestCase {
     private func makeService(physical: [CGDirectDisplayID], provider: FakeProvider) -> DisplayService {
         DisplayService(provider: provider, physicalDisplays: { physical },
-                       boundsOf: { CGRect(x: 0, y: 0, width: Double($0), height: 100) })
+                       boundsOf: { CGRect(x: 0, y: 0, width: Double($0), height: 100) },
+                       isPlaceholder: { $0 == 9 })
+    }
+
+    func testAutomaticTreatsAPlaceholderDisplayAsHeadless() async {
+        let provider = FakeProvider()
+        let service = makeService(physical: [9], provider: provider)
+        let target = await service.prepare(width: 1920, height: 1080, scalePercent: nil, mode: .automatic)
+        XCTAssertEqual(target?.isVirtual, true)
     }
 
     func testAutomaticUsesPhysicalWhenAScreenIsAttached() async {

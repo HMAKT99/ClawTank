@@ -122,7 +122,11 @@ pub struct Lockout {
     pub max_failures: usize,
     pub window: Duration,
     pub duration: Duration,
+    /// Higher limit for connections the client closed before signing in. RDP clients do this
+    /// while asking the user to accept the certificate, so it isn't a failed password.
+    pub max_disconnects: usize,
     failures: HashMap<IpAddr, Vec<Instant>>,
+    disconnects: HashMap<IpAddr, Vec<Instant>>,
     locked_until: HashMap<IpAddr, Instant>,
 }
 
@@ -132,7 +136,9 @@ impl Default for Lockout {
             max_failures: 5,
             window: Duration::from_secs(5 * 60),
             duration: Duration::from_secs(5 * 60),
+            max_disconnects: 20,
             failures: HashMap::new(),
+            disconnects: HashMap::new(),
             locked_until: HashMap::new(),
         }
     }
@@ -165,10 +171,40 @@ impl Lockout {
         false
     }
 
+    /// Records a connection closed before login; returns `true` if it triggered a lock.
+    pub fn record_disconnect(&mut self, ip: IpAddr, now: Instant) -> bool {
+        let window = self.window;
+        let recent = self.disconnects.entry(ip).or_default();
+        recent.retain(|&t| now.duration_since(t) < window);
+        recent.push(now);
+        if recent.len() >= self.max_disconnects {
+            self.disconnects.remove(&ip);
+            self.locked_until.insert(ip, now + self.duration);
+            return true;
+        }
+        false
+    }
+
     /// A successful login clears the IP's failure history.
     pub fn record_success(&mut self, ip: IpAddr) {
         self.failures.remove(&ip);
+        self.disconnects.remove(&ip);
     }
+}
+
+/// True if a pre-session error means the client just went away, not that a login was refused.
+fn is_disconnect(error: Option<&str>) -> bool {
+    let Some(error) = error else { return true };
+    let text = error.to_ascii_lowercase();
+    let refused = ["logondenied", "no candidate credential", "credssp"];
+    let closed = [
+        "broken pipe",
+        "connection reset",
+        "unexpected eof",
+        "not enough bytes", // ironrdp's wording for EOF
+        "close_notify",
+    ];
+    !refused.iter().any(|m| text.contains(m)) && closed.iter().any(|m| text.contains(m))
 }
 
 /// Enforces the access policy and tracks the current session for lifecycle events.
@@ -247,18 +283,23 @@ impl SessionTracker {
             (self.sink)(CoreEvent::ClientDisconnected { peer, error });
         } else {
             warn!(%peer, ?error, "Connection failed before the session started");
+            let dropped = is_disconnect(error.as_deref());
             (self.sink)(CoreEvent::ConnectionFailed {
                 peer,
                 error: error.unwrap_or_else(|| "closed during handshake".to_owned()),
             });
-            // Anything that fails before the session starts counts (a bad password is by far
-            // the most common); 5 in 5 minutes is generous for legitimate retries.
+            // Refused logins lock an IP after 5 in 5 minutes. Plain disconnects have their own,
+            // higher limit, so that they can't be used to guess passwords without bound.
             // One lock acquisition: never re-lock the mutex while a guard may still be alive.
             let locked_for = {
                 let mut lockout = self.lockout();
-                lockout
-                    .record_failure(peer.ip(), Instant::now())
-                    .then_some(lockout.duration)
+                let now = Instant::now();
+                let locked = if dropped {
+                    lockout.record_disconnect(peer.ip(), now)
+                } else {
+                    lockout.record_failure(peer.ip(), now)
+                };
+                locked.then_some(lockout.duration)
             };
             if let Some(duration) = locked_for {
                 let minutes = duration.as_secs() / 60;
@@ -428,6 +469,23 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn disconnects_before_login_have_a_higher_limit() {
+        let t = SessionTracker::new(AccessPolicy::lan_only(), Arc::new(|_| {}));
+        let peer: SocketAddr = "192.168.1.60:4000".parse().unwrap();
+        for _ in 0..19 {
+            assert!(t.accept(peer));
+            t.finished(peer, Some("write all: Broken pipe (os error 32)".into()));
+        }
+        assert!(t.accept(peer), "19 dropped connections don't lock");
+        t.finished(peer, None);
+        assert!(!t.accept(peer), "the 20th does");
+        assert!(!is_disconnect(Some("CredSSP: broken pipe")));
+        assert!(is_disconnect(Some(
+            "[read frame] custom error: not enough bytes"
+        )));
     }
 
     #[test]

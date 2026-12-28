@@ -31,7 +31,8 @@ extension ServerController {
             return "Wrong username or password"
         }
         if text.contains("close_notify") || text.contains("connection reset") || text.contains("broken pipe")
-            || text.contains("unexpected eof") {
+            || text.contains("unexpected eof") || text.contains("not enough bytes")
+            || text.contains("closed during handshake") {
             return "Client closed the connection"
         }
         if text.contains("tls") || text.contains("certificate") {

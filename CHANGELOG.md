@@ -4,6 +4,22 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Fixed
+- A frame skipped or refused on a still screen is sent again, and screen capture restarts if macOS stops it.
+- A notice appears if the client never acknowledges any video.
+- Automatic display mode treats the placeholder display of a Mac with no monitor as headless.
+- Connections closed before sign-in are no longer logged as failed logins; they lock an address after 20 in 5 minutes (refused logins still after 5).
+- Failed incoming file copies are reported and their partial files removed.
+- The Mac is no longer muted if a session ends while audio capture is starting.
+- Agents can't create or remove virtual displays while a person is using the Mac.
+
+### Security
+- Release builds no longer get the `get-task-allow` entitlement.
+
+### Added
+- The menu bar icon is green when ready for a remote connection (with radio waves while someone is connected) and a warning triangle otherwise (missing permission, locked, or not sharing); the menu lists both with a shortcut to Settings.
+- `defaults write dev.clawtank.ClawTank debugLogging -bool true` turns on debug logs for the core and video channel.
+
 ### MCP
 - The MCP server is packaged as an MCP Bundle (`clawtank-mcp-<version>-arm64.mcpb`) for one-click install in Claude Desktop, and listed in the MCP Registry as `io.github.HMAKT99/clawtank` (`server.json`). `make release` builds both.
 - OpenClaw skill `clawtank-mac` on ClawHub (`packaging/openclaw/clawtank-mac/SKILL.md`): screenshots, input, apps and virtual displays through the Agent API.

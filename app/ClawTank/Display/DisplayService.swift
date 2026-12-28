@@ -36,15 +36,18 @@ final class DisplayService {
     private let provider: VirtualDisplayProvider
     private let physicalDisplays: () -> [CGDirectDisplayID]
     private let boundsOf: (CGDirectDisplayID) -> CGRect
+    private let isPlaceholder: (CGDirectDisplayID) -> Bool
     private(set) var virtualDisplay: VirtualDisplay?
     private let log = Logger(subsystem: "dev.clawtank.ClawTank", category: "display")
 
     init(provider: VirtualDisplayProvider,
          physicalDisplays: @escaping () -> [CGDirectDisplayID] = DisplayService.onlinePhysicalDisplays,
-         boundsOf: @escaping (CGDirectDisplayID) -> CGRect = { CGDisplayBounds($0) }) {
+         boundsOf: @escaping (CGDirectDisplayID) -> CGRect = { CGDisplayBounds($0) },
+         isPlaceholder: @escaping (CGDirectDisplayID) -> Bool = DisplayService.isPlaceholderDisplay) {
         self.provider = provider
         self.physicalDisplays = physicalDisplays
         self.boundsOf = boundsOf
+        self.isPlaceholder = isPlaceholder
     }
 
     convenience init() {
@@ -65,7 +68,7 @@ final class DisplayService {
         let useVirtual = switch mode {
         case .virtual: true
         case .physical: false
-        case .automatic: physical.isEmpty
+        case .automatic: physical.allSatisfy(isPlaceholder)  // true when there are none
         }
         if useVirtual, provider.isAvailable {
             let hiDPI = Self.wantsHiDPI(width: width, height: height, scalePercent: scalePercent)
@@ -100,6 +103,16 @@ final class DisplayService {
 
     private func target(for display: VirtualDisplay) -> DisplayTarget {
         DisplayTarget(displayID: display.displayID, bounds: boundsOf(display.displayID), isVirtual: true)
+    }
+
+    /// The stand-in display macOS can report when no monitor is attached: external, with no
+    /// vendor identity. ('unkn' is CoreGraphics' kDisplayVendorIDUnknown.)
+    nonisolated static func isPlaceholderDisplay(_ id: CGDirectDisplayID) -> Bool {
+        let vendor = CGDisplayVendorNumber(id)
+        let placeholder = CGDisplayIsBuiltin(id) == 0 && (vendor == 0 || vendor == 0x756E_6B6E)
+        Logger(subsystem: "dev.clawtank.ClawTank", category: "display").info(
+            "Display \(id): vendor \(vendor) model \(CGDisplayModelNumber(id)) placeholder=\(placeholder)")
+        return placeholder
     }
 
     /// Online displays that aren't ClawTank virtual displays.
