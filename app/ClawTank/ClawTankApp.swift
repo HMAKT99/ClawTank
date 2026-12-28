@@ -16,6 +16,7 @@ final class AppModel: ObservableObject {
     let server: ServerController
     let agents: AgentService
     let windows: WindowManager
+    let permissions = PermissionMonitor()
 
     init() {
         settings = AppSettings()
@@ -53,9 +54,10 @@ struct ClawTankApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            StatusMenu(model: model, server: model.server, settings: model.settings, agents: model.agents)
+            StatusMenu(model: model, server: model.server, settings: model.settings, agents: model.agents,
+                       permissions: model.permissions)
         } label: {
-            MenuBarIcon(server: model.server, agents: model.agents)
+            MenuBarIcon(server: model.server, agents: model.agents, permissions: model.permissions)
         }
     }
 }
@@ -63,13 +65,41 @@ struct ClawTankApp: App {
 private struct MenuBarIcon: View {
     @ObservedObject var server: ServerController
     @ObservedObject var agents: AgentService
+    @ObservedObject var permissions: PermissionMonitor
     var body: some View {
         if let agent = agents.activeAgent {
             Image(systemName: "cursorarrow.rays").accessibilityLabel("ClawTank: agent \(agent) is in control")
+        } else if let problem {
+            Image(nsImage: Self.symbol("exclamationmark.triangle.fill", .systemYellow))
+                .accessibilityLabel("ClawTank: \(problem)")
+        } else if case .connected = server.status {
+            Image(nsImage: Self.symbol("dot.radiowaves.left.and.right", .systemGreen))
+                .accessibilityLabel("ClawTank: \(server.statusText)")
         } else {
-            Image(systemName: server.menuBarSymbol)
+            Image(nsImage: Self.symbol("checkmark.circle.fill", .systemGreen))
                 .accessibilityLabel("ClawTank: \(server.statusText)")
         }
+    }
+
+    /// Why a remote connection wouldn't work right now, or nil when everything is ready.
+    private var problem: String? {
+        if !permissions.missing.isEmpty {
+            return "permission missing: " + permissions.missing.map(\.title).joined(separator: ", ")
+        }
+        if server.screenLocked { return "this Mac is locked" }
+        switch server.status {
+        case .stopped, .failed: return server.statusText
+        case .listening, .connected: return nil
+        }
+    }
+
+    /// A coloured menu bar symbol (template images are always drawn monochrome).
+    private static func symbol(_ name: String, _ color: NSColor) -> NSImage {
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(paletteColors: !name.hasSuffix(".fill")
+                ? [color] : name.hasPrefix("exclamationmark") ? [.black, color] : [.white, color])) ?? NSImage()
+        image.isTemplate = false
+        return image
     }
 }
 
@@ -78,9 +108,23 @@ struct StatusMenu: View {
     @ObservedObject var server: ServerController
     @ObservedObject var settings: AppSettings
     @ObservedObject var agents: AgentService
+    @ObservedObject var permissions: PermissionMonitor
 
     var body: some View {
         Text(server.statusText)
+        ForEach(PermissionMonitor.Permission.allCases) { permission in
+            if permissions.missing.contains(permission) {
+                Button("⚠️ \(permission.title): not allowed, \(permission.consequence). Open Settings…") {
+                    if let url = permission.settingsURL { NSWorkspace.shared.open(url) }
+                }
+            } else {
+                Text("✅ \(permission.title): allowed")
+            }
+        }
+        if !permissions.missing.isEmpty {
+            Text("After allowing, quit and reopen ClawTank")
+        }
+        Divider()
         if let agent = agents.activeAgent {
             Text("Agent “\(agent)” is in control" + (agents.lastAction.map { ": \($0)" } ?? ""))
             Button("Stop Agents") { agents.stopAgents() }
@@ -138,15 +182,6 @@ extension ServerController {
         case .listening: "Ready — connect to \(address)"
         case .connected(let peer): "Connected: \(peer)"
         case .failed(let message): "Error: \(message)"
-        }
-    }
-
-    var menuBarSymbol: String {
-        switch status {
-        case .stopped: "display"
-        case .listening: "display"
-        case .connected: "dot.radiowaves.left.and.right"
-        case .failed: "exclamationmark.triangle"
         }
     }
 }

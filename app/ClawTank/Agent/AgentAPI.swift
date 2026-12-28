@@ -180,6 +180,7 @@ final class AgentAPI: @unchecked Sendable {
         let width = (body["width"] as? NSNumber)?.intValue ?? 1920
         let height = (body["height"] as? NSNumber)?.intValue ?? 1080
         let hiDPI = body["hidpi"] as? Bool ?? false
+        if let refusal = yieldToHuman(agent, "create virtual display") { return refusal }
         let id = try await host.createVirtualDisplay(width: width, height: height, hiDPI: hiDPI)
         record(agent, "create virtual display \(id) (\(width)×\(height)\(hiDPI ? " HiDPI" : ""))")
         return .json(200, ["id": id])
@@ -187,6 +188,7 @@ final class AgentAPI: @unchecked Sendable {
 
     private func removeDisplay(_ idText: String, agent: String) async -> HTTPResponse {
         guard let id = UInt32(idText) else { return .error(400, "bad display id") }
+        if let refusal = yieldToHuman(agent, "remove virtual display \(id)") { return refusal }
         guard await host.removeVirtualDisplay(id) else {
             return .error(404, "display \(id) wasn't created by the Agent API")
         }

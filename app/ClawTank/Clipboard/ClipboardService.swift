@@ -44,6 +44,7 @@ final class ClipboardService {
     }
 
     func stop() {
+        receiver?.cancel()
         receiver = nil
         localFiles = nil
         fileServer?.setList(nil)

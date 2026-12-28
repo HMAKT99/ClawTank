@@ -7,7 +7,7 @@ import Foundation
 
 struct AuditEntry: Codable, Equatable, Sendable, Identifiable {
     enum Outcome: String, Codable, Sendable {
-        case connected, disconnected, failedLogin, refused, lockedOut, agentAction, agentRefused
+        case connected, disconnected, failedLogin, dropped, refused, lockedOut, agentAction, agentRefused
     }
 
     /// Per loaded entry (agents can log several identical lines within a second).
@@ -38,6 +38,7 @@ struct AuditEntry: Codable, Equatable, Sendable, Identifiable {
         case .connected: "Connected"
         case .disconnected: "Disconnected"
         case .failedLogin: "Failed login"
+        case .dropped: "Closed before sign-in"
         case .refused: "Refused"
         case .lockedOut: "Locked out"
         case .agentAction: "Agent action"

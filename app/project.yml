@@ -36,6 +36,11 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: ClawTank/Private/ClawTank-Bridging-Header.h
         # System libs the Rust staticlib needs (from `cargo rustc --release -- --print native-static-libs`).
         OTHER_LDFLAGS: ["-lclawtank_core", "-lz", "-liconv", "-framework", "CoreFoundation", "-framework", "Security", "-framework", "SystemConfiguration"]
+      configs:
+        Release:
+          # Don't let Xcode add get-task-allow, which lets other processes attach to an app that
+          # holds Screen Recording and Accessibility.
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
     postBuildScripts:
       # The MCP shim (Rust, built by `make core`) ships inside the app: Contents/MacOS/clawtank-mcp.
       - name: Embed clawtank-mcp

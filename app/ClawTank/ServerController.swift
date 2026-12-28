@@ -50,7 +50,7 @@ final class ServerController: ObservableObject {
     @Published private(set) var transferStatus: String?
     /// The Mac's screen is locked: a remote user sees only the wallpaper (macOS hides the lock
     /// screen from capture and blocks synthetic input there; see ADR-018).
-    @Published private(set) var screenLocked = false
+    @Published private(set) var screenLocked = MacAgentHost.isScreenLocked()
 
     let settings: AppSettings
     let audit: AuditLog
@@ -66,6 +66,7 @@ final class ServerController: ObservableObject {
     private let displays = DisplayService()
     private var statsTimer: Timer?
     private var lastCounters = VideoSession.Counters()
+    private var ackWatch = AckWatch()
     private let overlayFlag = AtomicFlag()
     private let input: InputPipeline
     private var cursor: CursorPublisher?
@@ -231,8 +232,9 @@ final class ServerController: ObservableObject {
         case .connectionFailed(let peer, let error):
             let ip = Self.ipOnly(peer)
             log.notice("Connection from \(ip, privacy: .public) failed: \(error, privacy: .public)")
-            lastNotice = "Failed login from \(ip)"
-            record(.failedLogin, ip, detail: error)
+            let dropped = Self.friendlyDetail(error) == "Client closed the connection"
+            if !dropped { lastNotice = "Failed login from \(ip)" }
+            record(dropped ? .dropped : .failedLogin, ip, detail: error)
         case .rejected(let peer, let reason):
             let ip = Self.ipOnly(peer)
             lastNotice = Self.describeRefusal(reason, ip: ip)
@@ -344,6 +346,7 @@ extension ServerController {
                                      frameRate: frameRate, bitRateFactor: bitRateFactor) { flag.get() }
             self.video = video
             lastCounters = .init()
+            ackWatch = AckWatch()
             do {
                 try await video.start()
                 displayDescription = "\(target.isVirtual ? "Virtual" : "Physical") display \(width)×\(height)"
@@ -402,6 +405,10 @@ extension ServerController {
                                          encodeMs: encoded > 0 ? encodeTime * 1000 / Double(encoded) : 0,
                                          skipped: skipped)
         if let core = server?.videoStats {
+            if ackWatch.tick(sent: core.frames_sent, acknowledged: core.frames_acked,
+                             refused: video.snapshot().refusedFrames) {
+                lastNotice = AckWatch.notice
+            }
             let sample = AdaptiveBitrate.Sample(skippedFrames: skipped, framesInFlight: Int(core.frames_in_flight),
                                                 ackLatencyMs: Double(core.ack_latency_us) / 1000,
                                                 framesSent: encoded)

@@ -16,6 +16,10 @@ final class CoreBridge: Sendable {
     private init() {
         _ = ct_core_init()
         version = String(cString: ct_version())
+        // `defaults write dev.clawtank.ClawTank debugLogging -bool true`, then restart ClawTank.
+        // Only our core and the video channel: other crates' debug output can include logins.
+        let filter = UserDefaults.standard.bool(forKey: "debugLogging")
+            ? "info,clawtank_core=debug,ironrdp_egfx=debug" : "info"
         // Route Rust `tracing` output into the unified log (Console.app, category "core").
         _ = ct_set_log_callback({ level, message in
             guard let message else { return }
@@ -26,7 +30,7 @@ final class CoreBridge: Sendable {
             case CT_LOG_LEVEL_INFO: coreLog.info("\(text, privacy: .public)")
             default: coreLog.debug("\(text, privacy: .public)")
             }
-        }, "info")
+        }, filter)
     }
 
     /// Calls `ct_core_init` again; exposed for tests of the idempotency contract.

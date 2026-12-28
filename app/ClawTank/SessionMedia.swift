@@ -67,6 +67,8 @@ final class SessionMedia {
         Task {
             do {
                 try await capture.start(sampleRate: rate, channels: channels)
+                // The session may have ended while capture was starting: don't mute after that.
+                guard audio === capture else { return await capture.stop() }
                 if mute { localMute.mute() }
             } catch {
                 log.error("Audio capture failed: \(error.localizedDescription, privacy: .public)")
